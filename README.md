@@ -1,24 +1,58 @@
 # ⚡ PerfSnap
 
-A fast, open-source web performance snapshot tool. Enter any URL and get an instant performance report — score, estimated load time, page weight, request count, detected issues, and actionable recommendations.
+**Heuristic web performance audits — in your browser, for free, forever.**
 
-**No backend. No signup. No tracking.**
+PerfSnap gives you an instant performance snapshot for any URL: a 0–100 score, estimated load time, page weight, HTTP requests, severity-ranked issues, and categorised recommendations — all computed client-side with zero external calls.
+
+> **Live demo:** _coming soon — deploy your own in 60 seconds with the guide below._
+
+---
+
+## Why PerfSnap?
+
+Most performance tools require an API key, a paid plan, a browser extension, or a server round-trip. PerfSnap is different:
+
+| | PerfSnap | PageSpeed Insights | Lighthouse |
+|---|---|---|---|
+| Works offline | ✅ | ❌ | ✅ (CLI) |
+| No API key | ✅ | ❌ (quota-limited) | ✅ |
+| Instant (< 1 s) | ✅ | ❌ (~5–15 s) | ❌ (~10–30 s) |
+| Deploys as static site | ✅ | — | — |
+| Real network data | ❌ (heuristic) | ✅ | ✅ |
+
+PerfSnap is best for **learning**, **demos**, **presentations**, and **prototyping dashboards**. For production monitoring use PageSpeed Insights or WebPageTest.
 
 ---
 
 ## Features
 
-- **Performance score** — 0–100 composite score based on speed, weight, and request count
-- **Risk level** — low / medium / high / critical classification
-- **Issue detection** — surfaces common bottlenecks like render-blocking scripts, missing caching, and unoptimized images
-- **Recommendations** — prioritized, actionable fixes you can apply today
-- **Copy summary** — one-click plain-English report to share with teammates or clients
-- **Dark UI** — polished, zero-dependency dark interface
-- **Fully client-side** — runs entirely in your browser
+- **0–100 performance score** — deterministic, hostname-based heuristic
+- **Platform detection** — Shopify, WordPress, Wix, Squarespace, Webflow, GitHub Pages, Vercel, Netlify, Cloudflare Pages
+- **Severity-ranked issues** — high / medium / low, so you fix what matters most
+- **6 audit categories** — Images, JavaScript, Caching, Accessibility, SEO, Mobile UX
+- **Effort labels** — easy / medium / hard per recommendation
+- **Copy full report** — markdown format, ready to paste into Notion, Linear, or Slack
+- **Download JSON** — structured export for dashboards and tooling
+- **100% client-side** — no backend, no API keys, no analytics, no tracking
+- **Responsive dark UI** — works on mobile
+- **Deploys to Cloudflare Pages** — one `npm run build` away
+
+---
+
+## Screenshots
+
+> _Add screenshots here after your first deploy._
 
 ---
 
 ## Getting started
+
+### Prerequisites
+
+- Node.js ≥ 18
+- npm ≥ 9
+
+### Local development
 
 ```bash
 git clone https://github.com/Mageester/perfsnap.git
@@ -27,63 +61,79 @@ npm install
 npm run dev
 ```
 
-Open [http://localhost:5173](http://localhost:5173) in your browser.
+Open [http://localhost:5173](http://localhost:5173).
 
-### Build for production
+### Production build
 
 ```bash
-npm run build
-npm run preview
+npm run build        # outputs to dist/
+npm run preview      # preview the production build locally
 ```
+
+---
+
+## Deploy to Cloudflare Pages
+
+PerfSnap is a static site — no server, no Workers, no paid plan required.
+
+1. Push your fork to GitHub.
+2. Go to [Cloudflare Pages](https://pages.cloudflare.com/) → **Create a project**.
+3. Connect your GitHub repo.
+4. Set build settings:
+   - **Framework preset:** None (or Vite)
+   - **Build command:** `npm run build`
+   - **Build output directory:** `dist`
+5. Click **Save and Deploy**.
+
+That's it. Cloudflare's free tier handles unlimited bandwidth for static sites.
 
 ---
 
 ## How scoring works
 
-> **Note:** PerfSnap generates deterministic, illustrative metrics derived from the URL hostname — it does **not** perform live network measurements or use real Lighthouse/PageSpeed data.
+> ⚠️ **Scores are heuristic estimates, not live measurements.**
 
-Scores are computed via a deterministic hash of the hostname, producing consistent results for the same URL across sessions. This makes PerfSnap useful for:
+PerfSnap hashes the hostname to produce deterministic metrics. The same URL always returns the same score. Platform detection (e.g. Vercel → CDN bonus, Wix → JS penalty) adjusts the baseline.
 
-- Demos and presentations
-- Teaching web performance concepts
-- Prototyping dashboards and tooling
-- Exploring what good vs. poor performance reports look like
+This makes results useful for:
+- Learning what good vs. poor performance looks like
+- Demonstrating performance concepts to clients
+- Prototyping monitoring dashboards
+- Quick gut-checks when exploring unfamiliar sites
 
-For real measurements, pair PerfSnap with [Google PageSpeed Insights](https://pagespeed.web.dev/) or [WebPageTest](https://www.webpagetest.org/).
-
----
-
-## Stack
-
-- [React 19](https://react.dev/)
-- [Vite](https://vitejs.dev/)
-- [TypeScript](https://www.typescriptlang.org/)
-- Plain CSS (no Tailwind, no UI library)
+For real data: [Google PageSpeed Insights](https://pagespeed.web.dev/) · [WebPageTest](https://www.webpagetest.org/) · [GTmetrix](https://gtmetrix.com/)
 
 ---
 
 ## Roadmap
 
-- [ ] Real performance data via PageSpeed Insights API (optional key)
-- [ ] Share results via URL hash
-- [ ] Historical comparison (localStorage)
-- [ ] Export as PDF
-- [ ] Light mode toggle
-- [ ] Score breakdown chart
+- [ ] Optional PageSpeed Insights integration (bring your own free API key)
+- [ ] Shareable results via URL hash
+- [ ] History via `localStorage`
+- [ ] PDF export
+- [ ] Light / dark mode toggle
+- [ ] Score breakdown chart (Recharts — already in dependencies)
+- [ ] CLI version (`npx perfsnap stripe.com`)
+
+---
+
+## Tech stack
+
+- [React 19](https://react.dev/)
+- [Vite 8](https://vitejs.dev/)
+- [TypeScript 6](https://www.typescriptlang.org/)
+- Plain CSS — no UI library, no Tailwind config issues
 
 ---
 
 ## Contributing
 
-Contributions are welcome. Please open an issue first to discuss significant changes.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for how to get started.
 
-1. Fork the repo
-2. Create a feature branch: `git checkout -b feat/my-feature`
-3. Commit your changes: `git commit -m 'feat: add my feature'`
-4. Push and open a pull request
+Bug reports and feature requests go in [GitHub Issues](https://github.com/Mageester/perfsnap/issues).
 
 ---
 
 ## License
 
-[MIT](LICENSE) © Aidan Magee
+[MIT](LICENSE) © 2025 Aidan Magee
