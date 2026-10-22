@@ -1,75 +1,64 @@
 import { useState, useRef } from 'react';
-import { analyzeWebsite, type PerformanceResult, type Issue, type Recommendation } from './lib/analyze';
+import {
+  fetchAnalysis,
+  heuristicAnalyze,
+  type PerformanceResult,
+  type PerformanceIssue,
+  type PerformanceRecommendation,
+  type Strategy,
+} from './lib/analyze';
 
-const EXAMPLES = [
-  'stripe.com',
-  'github.com',
-  'notion.so',
-  'mystore.myshopify.com',
-  'example.vercel.app',
-  'myblog.wordpress.com',
-];
+const EXAMPLES = ['stripe.com', 'github.com', 'notion.so', 'vercel.com', 'dev.to', 'cloudflare.com'];
 
 const CATEGORY_LABELS: Record<string, string> = {
-  images: 'Images',
-  javascript: 'JavaScript',
-  caching: 'Caching',
-  accessibility: 'Accessibility',
-  seo: 'SEO',
-  mobile: 'Mobile',
+  images: 'Images', javascript: 'JavaScript', caching: 'Caching',
+  accessibility: 'Accessibility', seo: 'SEO', mobile: 'Mobile',
 };
 
 const PLATFORM_LABELS: Record<string, string> = {
-  shopify: 'Shopify',
-  wordpress: 'WordPress',
-  wix: 'Wix',
-  squarespace: 'Squarespace',
-  webflow: 'Webflow',
-  'github-pages': 'GitHub Pages',
-  vercel: 'Vercel',
-  netlify: 'Netlify',
-  'cloudflare-pages': 'Cloudflare Pages',
-  unknown: 'Custom',
+  shopify: 'Shopify', wordpress: 'WordPress', wix: 'Wix',
+  squarespace: 'Squarespace', webflow: 'Webflow', 'github-pages': 'GitHub Pages',
+  vercel: 'Vercel', netlify: 'Netlify', 'cloudflare-pages': 'Cloudflare Pages', unknown: 'Custom',
 };
 
-const EFFORT_LABELS: Record<string, string> = {
-  easy: 'Easy',
-  medium: 'Medium',
-  hard: 'Hard',
-};
+// ── Small UI components ───────────────────────────────────────────────────────
 
-// ── Small components ──────────────────────────────────────────────────────────
-
-function ScoreRing({ score }: { score: number }) {
+function ScoreRing({ score, label }: { score: number; label?: string }) {
   const r = 52;
   const circ = 2 * Math.PI * r;
   const offset = circ - (score / 100) * circ;
   const color =
-    score >= 80 ? 'var(--green)' : score >= 60 ? 'var(--yellow)' : score >= 40 ? 'var(--orange)' : 'var(--red)';
+    score >= 90 ? 'var(--green)' : score >= 50 ? 'var(--yellow)' : score >= 25 ? 'var(--orange)' : 'var(--red)';
 
   return (
     <div className="score-ring-wrap">
       <svg width="120" height="120" viewBox="0 0 120 120" aria-hidden="true">
         <circle cx="60" cy="60" r={r} fill="none" stroke="var(--border)" strokeWidth="9" />
-        <circle
-          cx="60" cy="60" r={r} fill="none"
-          stroke={color} strokeWidth="9"
-          strokeDasharray={circ}
-          strokeDashoffset={offset}
-          strokeLinecap="round"
+        <circle cx="60" cy="60" r={r} fill="none" stroke={color} strokeWidth="9"
+          strokeDasharray={circ} strokeDashoffset={offset} strokeLinecap="round"
           transform="rotate(-90 60 60)"
-          style={{ transition: 'stroke-dashoffset 0.7s cubic-bezier(.4,0,.2,1)' }}
-        />
+          style={{ transition: 'stroke-dashoffset 0.7s cubic-bezier(.4,0,.2,1)' }} />
       </svg>
       <div className="score-ring-label">
         <span className="score-number" style={{ color }}>{score}</span>
-        <span className="score-sub">/100</span>
+        <span className="score-sub">{label ?? '/100'}</span>
       </div>
     </div>
   );
 }
 
-function SeverityBadge({ severity }: { severity: Issue['severity'] }) {
+function MiniScore({ score, label }: { score: number; label: string }) {
+  const color =
+    score >= 90 ? 'var(--green)' : score >= 50 ? 'var(--yellow)' : score >= 25 ? 'var(--orange)' : 'var(--red)';
+  return (
+    <div className="mini-score">
+      <span className="mini-score-value" style={{ color }}>{score}</span>
+      <span className="mini-score-label">{label}</span>
+    </div>
+  );
+}
+
+function SeverityBadge({ severity }: { severity: string }) {
   return <span className={`severity-badge sev-${severity}`}>{severity}</span>;
 }
 
@@ -77,27 +66,38 @@ function CategoryChip({ category }: { category: string }) {
   return <span className={`cat-chip cat-${category}`}>{CATEGORY_LABELS[category] ?? category}</span>;
 }
 
-function EffortChip({ effort }: { effort: string }) {
-  return <span className={`effort-chip effort-${effort}`}>{EFFORT_LABELS[effort] ?? effort}</span>;
-}
-
-function RiskBadge({ level }: { level: PerformanceResult['riskLevel'] }) {
+function RiskBadge({ level }: { level: string }) {
   return <span className={`risk-badge risk-${level}`}>{level} risk</span>;
 }
 
-function PlatformBadge({ platform }: { platform: PerformanceResult['platform'] }) {
-  if (platform === 'unknown') return null;
-  return <span className="platform-badge">{PLATFORM_LABELS[platform]}</span>;
+function SourceBadge({ source }: { source: PerformanceResult['source'] }) {
+  if (source === 'pagespeed') {
+    return <span className="source-badge source-real">Lighthouse data</span>;
+  }
+  if (source === 'heuristic-fallback') {
+    return <span className="source-badge source-fallback">Heuristic fallback</span>;
+  }
+  return <span className="source-badge source-heuristic">Heuristic estimate</span>;
 }
 
 function MetricCard({ label, value, unit }: { label: string; value: string | number; unit?: string }) {
   return (
     <div className="metric-card">
-      <span className="metric-value">
-        {value}
-        {unit && <span className="metric-unit">{unit}</span>}
-      </span>
+      <span className="metric-value">{value}{unit && <span className="metric-unit">{unit}</span>}</span>
       <span className="metric-label">{label}</span>
+    </div>
+  );
+}
+
+function VitalCard({ label, displayValue, score }: { label: string; displayValue: string; score?: number | null }) {
+  let color = 'var(--text-h)';
+  if (score !== null && score !== undefined) {
+    color = score >= 0.9 ? 'var(--green)' : score >= 0.5 ? 'var(--yellow)' : 'var(--red)';
+  }
+  return (
+    <div className="vital-card">
+      <span className="vital-value" style={{ color }}>{displayValue}</span>
+      <span className="vital-label">{label}</span>
     </div>
   );
 }
@@ -106,6 +106,7 @@ function MetricCard({ label, value, unit }: { label: string; value: string | num
 
 function Results({ result, onReset }: { result: PerformanceResult; onReset: () => void }) {
   const [copied, setCopied] = useState(false);
+  const isPSI = result.source === 'pagespeed';
 
   function copyReport() {
     navigator.clipboard.writeText(result.reportText).then(() => {
@@ -115,24 +116,7 @@ function Results({ result, onReset }: { result: PerformanceResult; onReset: () =
   }
 
   function downloadJson() {
-    const data = {
-      url: result.url,
-      hostname: result.hostname,
-      score: result.score,
-      riskLevel: result.riskLevel,
-      platform: result.platform,
-      metrics: {
-        loadTime: result.loadTime,
-        pageWeight: result.pageWeight,
-        requests: result.requests,
-      },
-      issues: result.issues,
-      recommendations: result.recommendations,
-      summary: result.summary,
-      generatedAt: result.generatedAt,
-      note: 'Metrics are heuristic estimates based on hostname analysis, not live measurements.',
-    };
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const blob = new Blob([JSON.stringify(result, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = `perfsnap-${result.hostname}-${Date.now()}.json`;
@@ -140,58 +124,120 @@ function Results({ result, onReset }: { result: PerformanceResult; onReset: () =
     URL.revokeObjectURL(a.href);
   }
 
+  const m = result.metrics;
+  const hasVitals = m.firstContentfulPaint || m.largestContentfulPaint || m.totalBlockingTime || m.cumulativeLayoutShift;
+  const cs = result.categoryScores;
+
   return (
     <section className="results" aria-label="Performance results">
-      {/* Header row */}
+      {/* Header */}
       <div className="results-header">
         <div className="results-meta">
           <p className="results-url" title={result.url}>{result.url}</p>
           <div className="results-badges">
+            <SourceBadge source={result.source} />
             <RiskBadge level={result.riskLevel} />
-            <PlatformBadge platform={result.platform} />
+            <span className="strategy-badge">{result.strategy}</span>
+            {result.platform !== 'unknown' && (
+              <span className="platform-badge">{PLATFORM_LABELS[result.platform]}</span>
+            )}
           </div>
         </div>
         <ScoreRing score={result.score} />
       </div>
 
-      {/* Core metrics */}
-      <div className="metrics-grid">
-        <MetricCard label="Load Time" value={result.loadTime} unit="s" />
-        <MetricCard label="Page Weight" value={result.pageWeight} unit=" KB" />
-        <MetricCard label="HTTP Requests" value={result.requests} />
-      </div>
+      {/* Category scores (PSI only) */}
+      {isPSI && (cs.accessibility !== null || cs.seo !== null || cs.bestPractices !== null) && (
+        <div className="category-scores">
+          {cs.accessibility !== null && <MiniScore score={cs.accessibility} label="Accessibility" />}
+          {cs.bestPractices !== null && <MiniScore score={cs.bestPractices} label="Best Practices" />}
+          {cs.seo !== null && <MiniScore score={cs.seo} label="SEO" />}
+        </div>
+      )}
 
-      {/* Heuristic notice */}
-      <div className="heuristic-notice">
-        <span className="heuristic-icon">ℹ</span>
+      {/* Core Web Vitals (PSI only) */}
+      {hasVitals && (
+        <>
+          <div className="section-head">
+            <h2 className="section-title">Core Web Vitals</h2>
+          </div>
+          <div className="vitals-grid">
+            {m.firstContentfulPaint?.displayValue && (
+              <VitalCard label="FCP" displayValue={m.firstContentfulPaint.displayValue} score={m.firstContentfulPaint.score} />
+            )}
+            {m.largestContentfulPaint?.displayValue && (
+              <VitalCard label="LCP" displayValue={m.largestContentfulPaint.displayValue} score={m.largestContentfulPaint.score} />
+            )}
+            {m.totalBlockingTime?.displayValue && (
+              <VitalCard label="TBT" displayValue={m.totalBlockingTime.displayValue} score={m.totalBlockingTime.score} />
+            )}
+            {m.cumulativeLayoutShift?.displayValue && (
+              <VitalCard label="CLS" displayValue={m.cumulativeLayoutShift.displayValue} score={m.cumulativeLayoutShift.score} />
+            )}
+            {m.speedIndex?.displayValue && (
+              <VitalCard label="Speed Index" displayValue={m.speedIndex.displayValue} score={m.speedIndex.score} />
+            )}
+          </div>
+        </>
+      )}
+
+      {/* Page metrics */}
+      {(m.totalByteWeight || m.requestCount !== null) && (
+        <div className="metrics-grid" style={{ marginTop: hasVitals ? 16 : 0 }}>
+          {m.totalByteWeight?.displayValue && (
+            <MetricCard label="Page Weight" value={m.totalByteWeight.displayValue} />
+          )}
+          {m.requestCount !== null && (
+            <MetricCard label="HTTP Requests" value={m.requestCount} />
+          )}
+        </div>
+      )}
+
+      {/* Data source notice */}
+      <div className={`source-notice ${isPSI ? 'source-notice-real' : 'source-notice-heuristic'}`}>
+        <span className="source-notice-icon">{isPSI ? '✓' : 'ℹ'}</span>
         <span>
-          These are <strong>heuristic estimates</strong> derived from hostname analysis — not live network measurements.
-          Use them to explore common performance patterns. For real data, try{' '}
-          <a href="https://pagespeed.web.dev" target="_blank" rel="noopener noreferrer">PageSpeed Insights</a>.
+          {isPSI ? (
+            <>This report uses <strong>real Lighthouse lab data</strong> from Google PageSpeed Insights ({result.strategy} strategy).</>
+          ) : result.source === 'heuristic-fallback' ? (
+            <>
+              <strong>Heuristic fallback</strong> — real analysis was unavailable. These are pattern-based estimates, not live measurements.
+              For real data, try <a href="https://pagespeed.web.dev" target="_blank" rel="noopener noreferrer">PageSpeed Insights</a>.
+            </>
+          ) : (
+            <>
+              <strong>Heuristic estimate</strong> — pattern-based, not measured. Deploy to Cloudflare Pages for real PageSpeed data,
+              or try <a href="https://pagespeed.web.dev" target="_blank" rel="noopener noreferrer">PageSpeed Insights</a>.
+            </>
+          )}
         </span>
       </div>
 
       {/* Issues */}
-      <div className="section-head">
-        <h2 className="section-title">Issues detected</h2>
-        <span className="section-count">{result.issues.length}</span>
-      </div>
-      <div className="issue-list">
-        {result.issues.map(issue => (
-          <IssueRow key={issue.id} issue={issue} />
-        ))}
-      </div>
+      {result.issues.length > 0 && (
+        <>
+          <div className="section-head">
+            <h2 className="section-title">Issues</h2>
+            <span className="section-count">{result.issues.length}</span>
+          </div>
+          <div className="issue-list">
+            {result.issues.map((issue, i) => <IssueRow key={i} issue={issue} />)}
+          </div>
+        </>
+      )}
 
       {/* Recommendations */}
-      <div className="section-head" style={{ marginTop: 28 }}>
-        <h2 className="section-title">Recommendations</h2>
-        <span className="section-count">{result.recommendations.length}</span>
-      </div>
-      <div className="rec-list">
-        {result.recommendations.map(rec => (
-          <RecRow key={rec.id} rec={rec} />
-        ))}
-      </div>
+      {result.recommendations.length > 0 && (
+        <>
+          <div className="section-head" style={{ marginTop: 28 }}>
+            <h2 className="section-title">Recommendations</h2>
+            <span className="section-count">{result.recommendations.length}</span>
+          </div>
+          <div className="rec-list">
+            {result.recommendations.map((rec, i) => <RecRow key={i} rec={rec} />)}
+          </div>
+        </>
+      )}
 
       {/* Summary */}
       <div className="summary-card">
@@ -205,16 +251,14 @@ function Results({ result, onReset }: { result: PerformanceResult; onReset: () =
           <button className="btn btn-secondary" onClick={copyReport}>
             {copied ? '✓ Copied' : 'Copy report'}
           </button>
-          <button className="btn btn-primary" onClick={downloadJson}>
-            Download JSON
-          </button>
+          <button className="btn btn-primary" onClick={downloadJson}>Download JSON</button>
         </div>
       </div>
     </section>
   );
 }
 
-function IssueRow({ issue }: { issue: Issue }) {
+function IssueRow({ issue }: { issue: PerformanceIssue }) {
   return (
     <div className="issue-row">
       <div className="issue-row-left">
@@ -223,22 +267,25 @@ function IssueRow({ issue }: { issue: Issue }) {
       </div>
       <div className="issue-row-body">
         <p className="issue-title">{issue.title}</p>
-        <p className="issue-detail">{issue.detail}</p>
+        {issue.displayValue && <p className="issue-display-value">{issue.displayValue}</p>}
+        <p className="issue-detail">{issue.description}</p>
       </div>
     </div>
   );
 }
 
-function RecRow({ rec }: { rec: Recommendation }) {
+function RecRow({ rec }: { rec: PerformanceRecommendation }) {
   return (
     <div className="rec-row">
       <div className="rec-row-left">
         <CategoryChip category={rec.category} />
-        <EffortChip effort={rec.effort} />
+        {rec.effort && <span className={`effort-chip effort-${rec.effort}`}>{rec.effort}</span>}
+        {rec.priority && !rec.effort && <span className={`severity-badge sev-${rec.priority}`}>{rec.priority}</span>}
       </div>
       <div className="rec-row-body">
         <p className="rec-title">{rec.title}</p>
-        <p className="rec-detail">{rec.detail}</p>
+        {rec.savings && <p className="rec-savings">{rec.savings}</p>}
+        <p className="rec-detail">{rec.description}</p>
       </div>
     </div>
   );
@@ -248,24 +295,28 @@ function RecRow({ rec }: { rec: Recommendation }) {
 
 export default function App() {
   const [input, setInput] = useState('');
+  const [strategy, setStrategy] = useState<Strategy>('mobile');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [result, setResult] = useState<PerformanceResult | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  function analyze(value: string) {
+  async function analyze(value: string) {
     setError('');
     setLoading(true);
     setResult(null);
-    setTimeout(() => {
+    try {
+      const r = await fetchAnalysis(value, strategy);
+      setResult(r);
+    } catch {
       try {
-        setResult(analyzeWebsite(value));
-      } catch (e) {
-        setError((e as Error).message);
-      } finally {
-        setLoading(false);
+        setResult(heuristicAnalyze(value, strategy));
+      } catch (e2) {
+        setError((e2 as Error).message);
       }
-    }, 700);
+    } finally {
+      setLoading(false);
+    }
   }
 
   function handleSubmit(e: React.FormEvent) {
@@ -289,8 +340,7 @@ export default function App() {
 
   return (
     <div className="app">
-
-      {/* ── Header ── */}
+      {/* Header */}
       <header className="header">
         <div className="header-inner">
           <div className="logo">
@@ -298,33 +348,25 @@ export default function App() {
             <span className="logo-text">PerfSnap</span>
           </div>
           <div className="header-badges">
-            <span className="hdr-badge">Local-first</span>
-            <span className="hdr-badge">No API keys</span>
+            <span className="hdr-badge">Real Lighthouse data</span>
+            <span className="hdr-badge">No API key required</span>
             <span className="hdr-badge">Free</span>
           </div>
           <nav className="nav">
-            <a
-              href="https://github.com/Mageester/perfsnap"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="nav-link"
-            >
-              GitHub
-            </a>
+            <a href="https://github.com/Mageester/perfsnap" target="_blank" rel="noopener noreferrer" className="nav-link">GitHub</a>
           </nav>
         </div>
       </header>
 
       <main className="main">
-
-        {/* ── Hero / input ── */}
+        {/* Hero */}
         <section className="hero">
           {showHero && (
             <>
-              <h1 className="hero-title">Website performance, snapped.</h1>
+              <h1 className="hero-title">Real performance data, instantly.</h1>
               <p className="hero-sub">
-                Enter any URL for a heuristic performance audit — score, load estimate, issues, and
-                categorised recommendations. Runs entirely in your browser. No keys, no backend.
+                Enter any URL for a real Lighthouse audit via Google PageSpeed Insights — Core Web Vitals, issues,
+                and recommendations. Free, open source, no API key required.
               </p>
             </>
           )}
@@ -335,30 +377,23 @@ export default function App() {
                 <circle cx="9" cy="9" r="5.5" stroke="currentColor" strokeWidth="1.6" />
                 <path d="M13.5 13.5L17 17" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
               </svg>
-              <input
-                ref={inputRef}
-                className="url-input"
-                type="text"
-                placeholder="Enter a URL — e.g. stripe.com"
-                value={input}
+              <input ref={inputRef} className="url-input" type="text"
+                placeholder="Enter a URL — e.g. stripe.com" value={input}
                 onChange={e => { setInput(e.target.value); setError(''); }}
-                autoFocus
-                spellCheck={false}
-                aria-label="Website URL"
-              />
+                autoFocus spellCheck={false} aria-label="Website URL" />
             </div>
-            <button
-              className="btn btn-primary btn-lg"
-              type="submit"
-              disabled={loading || !input.trim()}
-            >
+
+            <div className="strategy-toggle">
+              <button type="button" className={`strat-btn ${strategy === 'mobile' ? 'strat-active' : ''}`}
+                onClick={() => setStrategy('mobile')}>Mobile</button>
+              <button type="button" className={`strat-btn ${strategy === 'desktop' ? 'strat-active' : ''}`}
+                onClick={() => setStrategy('desktop')}>Desktop</button>
+            </div>
+
+            <button className="btn btn-primary btn-lg" type="submit" disabled={loading || !input.trim()}>
               {loading ? <span className="spinner" aria-hidden="true" /> : 'Analyze'}
             </button>
-            {result && (
-              <button type="button" className="btn btn-ghost btn-lg" onClick={reset}>
-                Reset
-              </button>
-            )}
+            {result && <button type="button" className="btn btn-ghost btn-lg" onClick={reset}>Reset</button>}
           </form>
 
           {error && <p className="error-msg" role="alert">⚠ {error}</p>}
@@ -367,53 +402,47 @@ export default function App() {
             <div className="examples">
               <span className="examples-label">Try:</span>
               {EXAMPLES.map(ex => (
-                <button
-                  key={ex}
-                  className="example-chip"
-                  onClick={() => handleExample(ex)}
-                  disabled={loading}
-                >
-                  {ex}
-                </button>
+                <button key={ex} className="example-chip" onClick={() => handleExample(ex)} disabled={loading}>{ex}</button>
               ))}
             </div>
           )}
         </section>
 
-        {/* ── Loading ── */}
+        {/* Loading */}
         {loading && (
           <div className="loading-state" aria-live="polite">
             <div className="loading-ring" aria-hidden="true" />
-            <p className="loading-text">Running heuristic audit…</p>
+            <p className="loading-text">Running Lighthouse audit via PageSpeed Insights…</p>
+            <p className="loading-sub">This takes 10–30 seconds for real data.</p>
           </div>
         )}
 
-        {/* ── Results ── */}
+        {/* Results */}
         {result && !loading && <Results result={result} onReset={reset} />}
 
-        {/* ── Feature grid (empty state) ── */}
+        {/* Features (empty state) */}
         {showHero && (
           <section className="features" aria-label="Features">
-            <FeatureCard icon="📊" title="Performance Score" desc="0–100 composite score from speed, weight, and request heuristics." />
-            <FeatureCard icon="🔍" title="Platform Detection" desc="Recognises Shopify, WordPress, Vercel, Netlify, Cloudflare Pages, and more." />
-            <FeatureCard icon="🏷" title="Severity Labels" desc="Issues ranked high / medium / low so you fix what matters most." />
-            <FeatureCard icon="🗂" title="6 Audit Categories" desc="Images, JavaScript, Caching, Accessibility, SEO, and Mobile UX." />
-            <FeatureCard icon="📋" title="Copy or Download" desc="Export a full markdown report or structured JSON in one click." />
-            <FeatureCard icon="🔒" title="100 % Client-Side" desc="No backend, no API keys, no tracking. Runs entirely in your browser." />
+            <FeatureCard icon="🔬" title="Real Lighthouse Data" desc="Actual lab measurements from Google PageSpeed Insights — FCP, LCP, TBT, CLS, Speed Index." />
+            <FeatureCard icon="📱" title="Mobile & Desktop" desc="Toggle between mobile and desktop strategies to see how your site performs on each." />
+            <FeatureCard icon="🏷" title="Severity Labels" desc="Issues ranked by impact so you fix what matters most." />
+            <FeatureCard icon="🗂" title="Multi-Category Audit" desc="Performance, Accessibility, SEO, and Best Practices — all in one report." />
+            <FeatureCard icon="📋" title="Export Anywhere" desc="Copy a full markdown report or download structured JSON." />
+            <FeatureCard icon="🔄" title="Smart Fallback" desc="Heuristic analysis keeps PerfSnap useful even without the backend." />
           </section>
         )}
       </main>
 
-      {/* ── Footer ── */}
+      {/* Footer */}
       <footer className="footer">
         <p>
-          PerfSnap is open source and free.{' '}
-          <a href="https://github.com/Mageester/perfsnap" target="_blank" rel="noopener noreferrer">Star it on GitHub</a>
-          {' '}or{' '}
-          <a href="https://github.com/Mageester/perfsnap/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener noreferrer">contribute</a>.
+          PerfSnap is open source.{' '}
+          <a href="https://github.com/Mageester/perfsnap" target="_blank" rel="noopener noreferrer">Star on GitHub</a>
+          {' · '}
+          <a href="https://github.com/Mageester/perfsnap/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener noreferrer">Contribute</a>
         </p>
         <p className="footer-sub">
-          Scores are heuristic estimates — not live Lighthouse or PageSpeed data.{' '}
+          Real data powered by Google PageSpeed Insights. Local fallback uses heuristic estimates.{' '}
           <a href="https://github.com/Mageester/perfsnap/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT License</a>
         </p>
       </footer>
